@@ -96,6 +96,7 @@ final class View {
 		$mode     = isset( $_GET['refund_mode'] ) && in_array( $_GET['refund_mode'], array( 'refund', 'order' ), true ) ? sanitize_key( $_GET['refund_mode'] ) : Settings::get( 'refund_mode' );
 		$complete = ! empty( $_GET['complete_only'] );
 		$compare  = isset( $_GET['compare'] ) && 'year' === $_GET['compare'] ? 'year' : 'previous';
+		$profit   = isset( $_GET['profit'] ) && in_array( $_GET['profit'], array( 'loss', 'low' ), true ) ? sanitize_key( $_GET['profit'] ) : '';
 		// phpcs:enable
 		$p = ReportService::period( $preset, $after, $before );
 		if ( 'year' === $compare ) {
@@ -108,6 +109,7 @@ final class View {
 			'currency'      => preg_match( '/^[A-Z]{3}$/', $currency ) ? $currency : get_woocommerce_currency(),
 			'refund_mode'   => $mode,
 			'complete_only' => $complete,
+			'profit'        => $profit,
 		);
 	}
 
@@ -162,6 +164,7 @@ final class View {
 					'currency'      => $f['currency'],
 					'refund_mode'   => $f['refund_mode'],
 					'complete_only' => $f['complete_only'] ? 1 : 0,
+					'profit'        => $f['profit'] ?? '',
 				),
 				admin_url( 'admin-post.php' )
 			),

@@ -150,6 +150,12 @@ final class DashboardPage {
 			/* translators: 1: line items, 2: orders */
 			$notes[] = '<div class="labhly-d-note labhly-d-note-warn"><strong>' . esc_html( sprintf( __( '%1$d products in %2$d orders have no cost.', 'labhly-profit-ledger' ), $m['items_missing_costs'], $m['orders_missing_costs'] ) ) . '</strong> ' . esc_html__( 'Profit is overstated until you add them.', 'labhly-profit-ledger' ) . ' <a href="' . esc_url( $link ) . '">' . esc_html__( 'Add missing costs', 'labhly-profit-ledger' ) . '</a></div>';
 		}
+		$alerts = ReportService::profit_alerts( $f );
+		if ( $alerts['loss'] > 0 ) {
+			$link = add_query_arg( array( 'page' => 'labhly-orders', 'profit' => 'loss', 'orderby' => 'contribution', 'order_dir' => 'asc', 'range' => $f['preset'], 'after' => $f['after'], 'before' => $f['before'], 'currency' => $f['currency'] ), admin_url( 'admin.php' ) );
+			/* translators: %d: number of orders */
+			$notes[] = '<div class="labhly-d-note labhly-d-note-loss"><strong>' . esc_html( sprintf( _n( '%d order lost money in this period.', '%d orders lost money in this period.', $alerts['loss'], 'labhly-profit-ledger' ), $alerts['loss'] ) ) . '</strong> ' . esc_html__( 'Their costs were higher than what the customer paid.', 'labhly-profit-ledger' ) . ' <a href="' . esc_url( $link ) . '">' . esc_html__( 'See loss-making orders', 'labhly-profit-ledger' ) . '</a></div>';
+		}
 		if ( $m['has_estimated'] ) {
 			$notes[] = '<div class="labhly-d-note labhly-d-note-est"><span class="labhly-d-est-swatch" aria-hidden="true"></span>' . esc_html__( 'Some payment fees and shipping costs are estimated from your rules. Enter actual amounts on an order to replace them.', 'labhly-profit-ledger' ) . '</div>';
 		}

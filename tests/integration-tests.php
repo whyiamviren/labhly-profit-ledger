@@ -8,6 +8,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use Labhly\Costs\CostImport;
 use Labhly\Costs\CostService;
 use Labhly\Database\Schema;
 use Labhly\Expenses\ExpenseRepository;
@@ -384,6 +385,82 @@ function labhly_integration_tests(): array {
 		$op->delete( true );
 		$created['orders'] = array_diff( $created['orders'], array( $del_id ) );
 		$eq( 'Permanently deleted order removes its snapshot', (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Schema::table( 'order_snapshots' ) . ' WHERE order_id = %d', $del_id ) ), '0' ); // phpcs:ignore
+
+		// ---------------------------------------------------------- 1.1.0: loss-making and low-margin order filter.
+		$E    = $mk( 'LABHLYT-E', '10', '30' );
+		$oloss = $order( array( array( $E, 1 ) ) );
+		$xl   = $snap( $oloss->get_id() );
+		$ok( 'Loss order has negative contribution', $xl['m']['contribution_profit']->is_negative(), 'got ' . $xl['m']['contribution_profit'] );
+		$snap( $o1->get_id() );
+		$pf   = array( 'after' => '2025-03-01', 'before' => '2025-03-31', 'currency' => get_woocommerce_currency(), 'complete_only' => false, 'refund_mode' => 'refund' );
+		$ids  = static fn( array $res ) => array_map( static fn( $r ) => (int) $r['order_id'], $res['rows'] );
+		$loss = ReportService::orders( $pf + array( 'profit' => 'loss' ) );
+		$ok( 'Profit filter "loss" includes the loss order', in_array( $oloss->get_id(), $ids( $loss ), true ) );
+		$ok( 'Profit filter "loss" excludes a profitable order', ! in_array( $o1->get_id(), $ids( $loss ), true ) );
+		$ok( 'Profit filter "loss" returns only negative contribution', ! array_filter( $loss['rows'], static fn( $r ) => ! $r['m']['contribution_profit']->is_negative() ) );
+		$eq( 'Profit filter "loss" total matches rows', $loss['total'], count( $loss['rows'] ) );
+		$low  = ReportService::orders( $pf + array( 'profit' => 'low' ) );
+		$ok( 'Profit filter "low" also includes loss orders', in_array( $oloss->get_id(), $ids( $low ), true ) );
+		$ok( 'Profit filter "low" returns only margins under the threshold', ! array_filter( $low['rows'], static fn( $r ) => null === $r['m']['contribution_margin_pct'] || $r['m']['contribution_margin_pct']->cmp( (string) ReportService::low_margin_pct() ) >= 0 ) );
+		$all  = ReportService::orders( $pf );
+		$ok( 'No profit filter returns the profitable order too', in_array( $o1->get_id(), $ids( $all ), true ) );
+		$al   = ReportService::profit_alerts( $pf );
+		$eq( 'Dashboard alert count matches the loss filter', $al['loss'], $loss['total'] );
+		$eq( 'Dashboard low-margin count matches the low filter', $al['low'], $low['total'] );
+		$ok( 'Unknown profit filter value is ignored', ReportService::orders( $pf + array( 'profit' => "loss' OR 1=1" ) )['total'] === $all['total'] );
+
+		// ---------------------------------------------------------- 1.1.0: CSV cost import.
+		$eq( 'Import number: plain', CostImport::normalise_number( '12.5' ), '12.5' );
+		$eq( 'Import number: thousands comma', CostImport::normalise_number( '1,299.50' ), '1299.50' );
+		$eq( 'Import number: European format', CostImport::normalise_number( '1.299,50' ), '1299.50' );
+		$eq( 'Import number: currency symbol', CostImport::normalise_number( '₹ 450' ), '450' );
+		$eq( 'Import number: decimal comma', CostImport::normalise_number( '12,5' ), '12.5' );
+		$eq( 'Import number: comma thousands only', CostImport::normalise_number( '1,299' ), '1299' );
+		$eq( 'Import number: code suffix', CostImport::normalise_number( '450.00 INR' ), '450.00' );
+
+		$bad = CostImport::plan( array( array( 'name', 'price' ), array( 'x', '1' ) ) );
+		$ok( 'Import: file without cost column is rejected', isset( $bad['error'] ) );
+		$bad = CostImport::plan( array( array( 'cost' ), array( '1' ) ) );
+		$ok( 'Import: file without product_id or sku is rejected', isset( $bad['error'] ) );
+		$ok( 'Import: empty file is rejected', isset( CostImport::plan( array() )['error'] ) );
+
+		$F    = $mk( 'LABHLYT-F', '40', null );
+		$plan = CostImport::plan(
+			array(
+				array( "\xEF\xBB\xBFProduct ID", 'SKU', 'Name', 'Cost' ),
+				array( (string) $A->get_id(), '', 'by id, changed', '22' ),
+				array( '', 'LABHLYT-B', 'by sku, unchanged', '12' ),
+				array( '', 'LABHLYT-F', 'by sku, new cost', '1,250.75' ),
+				array( '', 'LABHLYT-C', 'blank', '' ),
+				array( '', 'LABHLYT-D', 'negative', '-5' ),
+				array( '', 'LABHLYT-NOPE', 'not found', '5' ),
+				array( (string) $A->get_id(), '', 'duplicate', '99' ),
+				array( '', 'LABHLYT-E', 'text cost', 'abc' ),
+			)
+		);
+		$ok( 'Import plan has no error', ! isset( $plan['error'] ), $plan['error'] ?? '' );
+		$eq( 'Import plan: rows to update', $plan['counts']['update'], 2 );
+		$eq( 'Import plan: unchanged rows', $plan['counts']['same'], 1 );
+		$eq( 'Import plan: blank rows', $plan['counts']['blank'], 1 );
+		$eq( 'Import plan: skipped rows (negative, not found, duplicate, text)', $plan['counts']['error'], 4 );
+		$eq( 'Import plan: matched by product ID', $plan['updates'][ $A->get_id() ]['cost'] ?? 'none', '22.000000' );
+		$eq( 'Import plan: matched by SKU with thousands separator', $plan['updates'][ $F->get_id() ]['cost'] ?? 'none', '1250.750000' );
+		$ok( 'Import plan: duplicate row does not override the first', '22.000000' === ( $plan['updates'][ $A->get_id() ]['cost'] ?? '' ) );
+		$ok( 'Import plan: blank cell never clears a cost', ! isset( $plan['updates'][ $C->get_id() ] ) );
+		$eq( 'Import plan: errors listed first in preview', $plan['rows'][0]['status'], 'error' );
+		$eq( 'Import plan: nothing written before confirming', CostService::current( wc_get_product( $A->get_id() ) )['cost'], '20.000000' );
+
+		// Formula-safety prefix from exported files is undone for SKUs.
+		$G    = $mk( '=LABHLYT-G', '10', null );
+		$gp   = CostImport::plan( array( array( 'sku', 'cost' ), array( "'=LABHLYT-G", '3' ) ) );
+		$ok( 'Import: escaped SKU from an exported file still matches', isset( $gp['updates'][ $G->get_id() ] ) );
+
+		// Round trip through a real file, as uploaded.
+		$tmp = wp_tempnam( 'labhly-import.csv' );
+		file_put_contents( $tmp, "\xEF\xBB\xBFproduct_id;cost\r\n" . $F->get_id() . ";7,5\r\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$fp  = CostImport::parse_file( $tmp );
+		wp_delete_file( $tmp );
+		$eq( 'Import file: semicolon delimiter and decimal comma', $fp['updates'][ $F->get_id() ]['cost'] ?? 'none', '7.500000' );
 
 		// Storage mode info.
 		$hpos = \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();

@@ -22,6 +22,7 @@ final class Settings {
 			'use_native_cogs'          => 'auto',            // auto | never (D-03).
 			'gateway_fee_rules'        => array(),           // [ method => [fixed, rate, base(incl|excl), refund(none|full|prorata)] ].
 			'shipping_cost_rules'      => array(),           // [ method_id => [fixed, per_item] ].
+			'low_margin_pct'           => '10',              // Orders below this margin (percent) are flagged as low-margin.
 			'remove_data_on_uninstall' => false,
 		);
 	}

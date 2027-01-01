@@ -2,7 +2,18 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/).
 
-## [1.0.0]: release candidate (2026-12-16)
+## [1.1.0]: 2027-01-01
+
+### Added
+- CSV import of product costs (Profit > Costs > Import and export): match by product ID or SKU; comma, semicolon or tab separated; amounts like `1,299.50`, `1.299,50` or `₹450`; preview of every change before anything is saved; blank cells never clear a cost; up to 2,000 rows (2 MB) per file.
+- Optional backfill during import: for products that never had a cost, the imported cost is also used for past orders. Recorded as a separate `estimated` history interval (source `backfill`), audit-logged, and followed by a re-analysis of orders.
+- CSV export of all products and variations with their current cost (round-trips into the import).
+- Cost column on the WooCommerce Products list (cost and margin at the current price; missing costs and variation coverage) and a Quick Edit cost field. The field only saves after the script has loaded the current value, so a failed script cannot clear a cost.
+- Order profitability: "Loss-making orders" and "Margin below N%" filters, red and amber row highlighting, matching CSV export, and a dashboard note with the number of loss-making orders in the period.
+- Setting: low-margin level (default 10%).
+- WordPress.org Live Preview: `.wordpress-org/blueprints/blueprint.json`, built by `bin/build-blueprint.py` from `dev/playground/demo-data.php`.
+
+## [1.0.0]: 2026-12-28 (first release on WordPress.org)
 
 ### Changed
 - Renamed to Labhly Profit Ledger for WooCommerce (slug `labhly-profit-ledger`) after the WordPress.org plugin review.

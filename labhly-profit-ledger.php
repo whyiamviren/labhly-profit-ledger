@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Labhly Profit Ledger for WooCommerce
  * Description:       Profit analytics for WooCommerce: product costs, refunds, payment fees, shipping costs, expenses and profit reports.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 7.1
  * Requires PHP:      8.1
  * Requires Plugins:  woocommerce
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'LABHLY_VERSION', '1.0.0' );
+define( 'LABHLY_VERSION', '1.1.0' );
 define( 'LABHLY_DB_VERSION', 1 );
 define( 'LABHLY_CALC_VERSION', 1 );
 define( 'LABHLY_FILE', __FILE__ );

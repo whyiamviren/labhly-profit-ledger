@@ -41,6 +41,8 @@ final class Plugin {
 		if ( is_admin() ) {
 			Admin\Admin::register();
 			Admin\OrderMetaBox::register();
+			Costs\CostImport::register();
+			Costs\ProductList::register();
 		}
 	}
 

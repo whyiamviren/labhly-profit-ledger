@@ -7,6 +7,7 @@
 
 namespace Labhly\Admin;
 
+use Labhly\Costs\CostImport;
 use Labhly\Costs\CostService;
 use Labhly\Database\Schema;
 use Labhly\Expenses\ExpenseRepository;
@@ -126,7 +127,7 @@ final class Admin {
 		$cur           = $f['currency'];
 
 		self::header( __( 'Order profitability', 'labhly-profit-ledger' ), __( 'Profit on every order after product cost, payment fees and shipping. Open an order to see how it was calculated.', 'labhly-profit-ledger' ) );
-		View::filter_bar( 'labhly-orders', $f );
+		View::filter_bar( 'labhly-orders', $f, $f['profit'] ? array( 'profit' => $f['profit'] ) : array() );
 		echo '<form method="get" class="labhly-toolbar"><input type="hidden" name="page" value="labhly-orders">';
 		foreach ( array( 'range', 'after', 'before', 'currency' ) as $k ) {
 			echo '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( 'range' === $k ? $f['preset'] : $f[ $k ] ) . '">';
@@ -134,6 +135,12 @@ final class Admin {
 		echo '<input type="search" name="s" value="' . esc_attr( $f['search'] ) . '" placeholder="' . esc_attr__( 'Order number', 'labhly-profit-ledger' ) . '"> <select name="completeness"><option value="">' . esc_html__( 'All cost states', 'labhly-profit-ledger' ) . '</option>';
 		foreach ( array( 'complete' => __( 'Complete costs', 'labhly-profit-ledger' ), 'partial' => __( 'Partially missing', 'labhly-profit-ledger' ), 'none' => __( 'All costs missing', 'labhly-profit-ledger' ) ) as $k => $v ) {
 			echo '<option value="' . esc_attr( $k ) . '"' . selected( $f['completeness'], $k, false ) . '>' . esc_html( $v ) . '</option>';
+		}
+		echo '</select> <select name="profit" aria-label="' . esc_attr__( 'Profit', 'labhly-profit-ledger' ) . '"><option value="">' . esc_html__( 'All orders', 'labhly-profit-ledger' ) . '</option>';
+		$low_pct = ReportService::low_margin_pct();
+		/* translators: %s: margin threshold, e.g. 10% */
+		foreach ( array( 'loss' => __( 'Loss-making orders', 'labhly-profit-ledger' ), 'low' => sprintf( __( 'Margin below %s', 'labhly-profit-ledger' ), wc_format_localized_decimal( $low_pct ) . '%' ) ) as $k => $v ) {
+			echo '<option value="' . esc_attr( $k ) . '"' . selected( $f['profit'], $k, false ) . '>' . esc_html( $v ) . '</option>';
 		}
 		echo '</select> <select name="orderby">';
 		foreach ( array( 'date' => __( 'Newest', 'labhly-profit-ledger' ), 'contribution' => __( 'Contribution', 'labhly-profit-ledger' ), 'revenue' => __( 'Revenue', 'labhly-profit-ledger' ) ) as $k => $v ) {
@@ -150,13 +157,19 @@ final class Admin {
 		}
 		echo '</tr></thead><tbody>';
 		if ( ! $res['rows'] ) {
-			echo '<tr><td colspan="13">' . esc_html__( 'No orders match these filters.', 'labhly-profit-ledger' ) . '</td></tr>';
+			echo '<tr><td colspan="13">' . esc_html( 'loss' === $f['profit'] ? __( 'No loss-making orders in this period.', 'labhly-profit-ledger' ) : __( 'No orders match these filters.', 'labhly-profit-ledger' ) ) . '</td></tr>';
 		}
 		foreach ( $res['rows'] as $r ) {
 			$mm   = $r['m'];
 			$link = add_query_arg( array( 'page' => 'labhly-orders', 'order' => $r['order_id'] ), admin_url( 'admin.php' ) );
 			$refunds = Decimal::of( $r['product_refunds'] )->add( $r['shipping_refunds'] )->add( $r['other_income_refunds'] );
-			echo '<tr>';
+			$row_cls = '';
+			if ( $mm['contribution_profit']->is_negative() ) {
+				$row_cls = 'labhly-row-loss';
+			} elseif ( null !== $mm['contribution_margin_pct'] && $mm['contribution_margin_pct']->cmp( (string) $low_pct ) < 0 ) {
+				$row_cls = 'labhly-row-low';
+			}
+			echo '<tr' . ( $row_cls ? ' class="' . esc_attr( $row_cls ) . '"' : '' ) . '>';
 			echo '<td><a href="' . esc_url( $link ) . '">#' . esc_html( $r['order_number'] ) . '</a></td>';
 			echo '<td>' . esc_html( $r['report_date_local'] ) . '</td>';
 			echo '<td>' . esc_html( wc_get_order_status_name( $r['status'] ) ) . '</td>';
@@ -385,6 +398,16 @@ final class Admin {
 		$paged   = isset( $_GET['paged'] ) ? max( 1, absint( $_GET['paged'] ) ) : 1;
 		// phpcs:enable
 		self::header( __( 'Product costs', 'labhly-profit-ledger' ), __( 'What each product or variation costs you to buy or make, excluding recoverable tax.', 'labhly-profit-ledger' ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$tab = isset( $_GET['tab'] ) && 'import' === $_GET['tab'] ? 'import' : 'edit';
+		if ( ! $history ) {
+			echo '<nav class="nav-tab-wrapper"><a class="nav-tab ' . ( 'edit' === $tab ? 'nav-tab-active' : '' ) . '" href="' . esc_url( admin_url( 'admin.php?page=labhly-costs' ) ) . '">' . esc_html__( 'Edit costs', 'labhly-profit-ledger' ) . '</a><a class="nav-tab ' . ( 'import' === $tab ? 'nav-tab-active' : '' ) . '" href="' . esc_url( admin_url( 'admin.php?page=labhly-costs&tab=import' ) ) . '">' . esc_html__( 'Import and export', 'labhly-profit-ledger' ) . '</a></nav>';
+		}
+		if ( 'import' === $tab && ! $history ) {
+			CostImport::render();
+			echo '</div>';
+			return;
+		}
 
 		if ( $history ) {
 			$p = wc_get_product( $history );
@@ -636,6 +659,11 @@ final class Admin {
 		echo '</div>';
 		self::section_close();
 
+		// Margin alerts.
+		self::section_open( __( 'Low-margin orders', 'labhly-profit-ledger' ), __( 'Orders that lose money are always highlighted in red. Orders with a margin below this level are highlighted in amber, and the dashboard tells you how many there were.', 'labhly-profit-ledger' ) );
+		echo '<div class="labhly-field"><label class="labhly-field-label" for="labhly-low-margin">' . esc_html__( 'Flag orders with a margin below', 'labhly-profit-ledger' ) . '</label><span class="labhly-adorn labhly-adorn-sm"><input type="text" inputmode="decimal" id="labhly-low-margin" name="low_margin_pct" value="' . esc_attr( self::trim0( $s['low_margin_pct'] ) ) . '" placeholder="10"><span class="labhly-adorn-post" aria-hidden="true">%</span></span></div>';
+		self::section_close();
+
 		// Data.
 		self::section_open( __( 'Your data', 'labhly-profit-ledger' ), __( 'Deactivating Labhly never deletes anything. WooCommerce orders and products are never touched.', 'labhly-profit-ledger' ), 'is-danger' );
 		echo '<label class="labhly-switch"><input type="checkbox" name="remove_data_on_uninstall" value="1"' . checked( $s['remove_data_on_uninstall'], true, false ) . '><span class="labhly-switch-track" aria-hidden="true"></span><span><strong>' . esc_html__( 'Delete all Labhly data when the plugin is deleted', 'labhly-profit-ledger' ) . '</strong><small>' . esc_html__( 'Removes costs, cost history, expenses and reports. This cannot be undone.', 'labhly-profit-ledger' ) . '</small></span></label>';
@@ -701,6 +729,8 @@ final class Admin {
 				'per_item' => '' === $item ? '0' : $item,
 			);
 		}
+		$low_margin = $num( isset( $_POST['low_margin_pct'] ) ? wp_unslash( $_POST['low_margin_pct'] ) : '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitised by $num().
+		$low_margin = '' === $low_margin ? '10' : ( Decimal::of( $low_margin )->cmp( 100 ) > 0 ? '100' : $low_margin );
 		Settings::update(
 			array(
 				'eligible_statuses'        => $statuses,
@@ -709,6 +739,7 @@ final class Admin {
 				'use_native_cogs'          => ( isset( $_POST['use_native_cogs'] ) && 'never' === $_POST['use_native_cogs'] ) ? 'never' : 'auto',
 				'gateway_fee_rules'        => $fees,
 				'shipping_cost_rules'      => $ships,
+				'low_margin_pct'           => $low_margin,
 				'remove_data_on_uninstall' => ! empty( $_POST['remove_data_on_uninstall'] ),
 			)
 		);

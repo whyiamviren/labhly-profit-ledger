@@ -347,10 +347,12 @@ final class ReportService {
 		$dir          = ( 'asc' === strtolower( $f['order'] ?? 'desc' ) ) ? 'asc' : 'desc';
 		$limit        = isset( $f['per_page'] ) ? max( 1, min( 500, (int) $f['per_page'] ) ) : 100000;
 		$offset       = ( max( 1, (int) ( $f['page'] ?? 1 ) ) - 1 ) * ( isset( $f['per_page'] ) ? $limit : 0 );
+		$profit       = in_array( $f['profit'] ?? '', array( 'loss', 'low' ), true ) ? $f['profit'] : '';
+		$low          = self::low_margin_pct();
 		// Sort column and direction are chosen with placeholders inside CASE, so no SQL is assembled from variables.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM %i WHERE is_eligible = 1 AND currency = %s AND report_date_local BETWEEN %s AND %s AND ( %s = '' OR order_number LIKE %s ) AND ( %s = '' OR cost_completeness = %s ) AND ( %d = 0 OR cost_completeness = 'complete' ) ORDER BY ( CASE WHEN %s = 'asc' THEN CASE %s WHEN 'contribution' THEN (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds - cogs_gross + cogs_reversed - gateway_fee + gateway_fee_refunded - shipping_cost - order_expenses) WHEN 'revenue' THEN (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds) WHEN 'number' THEN order_id ELSE UNIX_TIMESTAMP(report_date_gmt) END END ) ASC, ( CASE WHEN %s = 'desc' THEN CASE %s WHEN 'contribution' THEN (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds - cogs_gross + cogs_reversed - gateway_fee + gateway_fee_refunded - shipping_cost - order_expenses) WHEN 'revenue' THEN (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds) WHEN 'number' THEN order_id ELSE UNIX_TIMESTAMP(report_date_gmt) END END ) DESC, order_id DESC LIMIT %d OFFSET %d",
+				"SELECT * FROM %i WHERE is_eligible = 1 AND currency = %s AND report_date_local BETWEEN %s AND %s AND ( %s = '' OR order_number LIKE %s ) AND ( %s = '' OR cost_completeness = %s ) AND ( %d = 0 OR cost_completeness = 'complete' ) AND ( %s = '' OR ( %s = 'loss' AND (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds - cogs_gross + cogs_reversed - gateway_fee + gateway_fee_refunded - shipping_cost - order_expenses) < 0 ) OR ( %s = 'low' AND (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds) > 0 AND (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds - cogs_gross + cogs_reversed - gateway_fee + gateway_fee_refunded - shipping_cost - order_expenses) * 100 < %f * (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds) ) ) ORDER BY ( CASE WHEN %s = 'asc' THEN CASE %s WHEN 'contribution' THEN (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds - cogs_gross + cogs_reversed - gateway_fee + gateway_fee_refunded - shipping_cost - order_expenses) WHEN 'revenue' THEN (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds) WHEN 'number' THEN order_id ELSE UNIX_TIMESTAMP(report_date_gmt) END END ) ASC, ( CASE WHEN %s = 'desc' THEN CASE %s WHEN 'contribution' THEN (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds - cogs_gross + cogs_reversed - gateway_fee + gateway_fee_refunded - shipping_cost - order_expenses) WHEN 'revenue' THEN (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds) WHEN 'number' THEN order_id ELSE UNIX_TIMESTAMP(report_date_gmt) END END ) DESC, order_id DESC LIMIT %d OFFSET %d",
 				$to,
 				$f['currency'],
 				$f['after'],
@@ -360,6 +362,10 @@ final class ReportService {
 				$completeness,
 				$completeness,
 				empty( $f['complete_only'] ) ? 0 : 1,
+				$profit,
+				$profit,
+				$profit,
+				$low,
 				$dir,
 				$sort,
 				$dir,
@@ -371,7 +377,7 @@ final class ReportService {
 		);
 		$total = (int) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM %i WHERE is_eligible = 1 AND currency = %s AND report_date_local BETWEEN %s AND %s AND ( %s = '' OR order_number LIKE %s ) AND ( %s = '' OR cost_completeness = %s ) AND ( %d = 0 OR cost_completeness = 'complete' )",
+				"SELECT COUNT(*) FROM %i WHERE is_eligible = 1 AND currency = %s AND report_date_local BETWEEN %s AND %s AND ( %s = '' OR order_number LIKE %s ) AND ( %s = '' OR cost_completeness = %s ) AND ( %d = 0 OR cost_completeness = 'complete' ) AND ( %s = '' OR ( %s = 'loss' AND (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds - cogs_gross + cogs_reversed - gateway_fee + gateway_fee_refunded - shipping_cost - order_expenses) < 0 ) OR ( %s = 'low' AND (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds) > 0 AND (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds - cogs_gross + cogs_reversed - gateway_fee + gateway_fee_refunded - shipping_cost - order_expenses) * 100 < %f * (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds) ) )",
 				$to,
 				$f['currency'],
 				$f['after'],
@@ -380,7 +386,11 @@ final class ReportService {
 				'%' . $wpdb->esc_like( $search ) . '%',
 				$completeness,
 				$completeness,
-				empty( $f['complete_only'] ) ? 0 : 1
+				empty( $f['complete_only'] ) ? 0 : 1,
+				$profit,
+				$profit,
+				$profit,
+				$low
 			)
 		);
 		$out   = array();
