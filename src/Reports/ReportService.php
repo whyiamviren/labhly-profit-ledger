@@ -400,6 +400,34 @@ final class ReportService {
 		return array( 'rows' => $out, 'total' => $total );
 	}
 
+	/** Margin below which an order counts as low-margin (Settings, percent). */
+	public static function low_margin_pct(): float {
+		$v = (float) Settings::get( 'low_margin_pct' );
+		return max( 0.0, min( 100.0, $v ) );
+	}
+
+	/**
+	 * How many eligible orders in the period lost money or had a low margin.
+	 *
+	 * @return array{loss:int,low:int}
+	 */
+	public static function profit_alerts( array $f ): array {
+		global $wpdb;
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT SUM( CASE WHEN (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds - cogs_gross + cogs_reversed - gateway_fee + gateway_fee_refunded - shipping_cost - order_expenses) < 0 THEN 1 ELSE 0 END ) AS loss, SUM( CASE WHEN (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds) > 0 AND (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds - cogs_gross + cogs_reversed - gateway_fee + gateway_fee_refunded - shipping_cost - order_expenses) * 100 < %f * (gross_product_sales - discounts - product_refunds + shipping_income - shipping_refunds + other_income - other_income_refunds) THEN 1 ELSE 0 END ) AS low FROM %i WHERE is_eligible = 1 AND currency = %s AND report_date_local BETWEEN %s AND %s AND ( %d = 0 OR cost_completeness = 'complete' )",
+				self::low_margin_pct(),
+				Schema::table( 'order_snapshots' ),
+				$f['currency'],
+				$f['after'],
+				$f['before'],
+				empty( $f['complete_only'] ) ? 0 : 1
+			),
+			ARRAY_A
+		);
+		return array( 'loss' => (int) ( $row['loss'] ?? 0 ), 'low' => (int) ( $row['low'] ?? 0 ) );
+	}
+
 	public static function order_metrics( array $r ): array {
 		return Calculator::compute(
 			array(

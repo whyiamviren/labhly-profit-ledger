@@ -4,7 +4,8 @@ Guidance for any contributor working in this repository. Read this first, then `
 
 ## Current status
 
-- Version **1.0.0**, submitted to the WordPress.org plugin directory on 2026-12-16 (slug `labhly-profit-ledger`, awaiting review).
+- Version **1.1.0** in development (1.0.0 live on WordPress.org since 2026-12-28, slug `labhly-profit-ledger`).
+- Live Preview blueprint: edit `dev/playground/demo-data.php`, then run `python3 bin/build-blueprint.py`.
 - Name and slug are final (decision D-01 in `docs/DECISIONS.md`): Plugin Check passes with no errors or warnings.
 - Releases go to WordPress.org through `.github/workflows/wporg-deploy.yml` when a version tag is pushed; directory artwork lives in `.wordpress-org/`.
 - Implementation checklist: `docs/ROADMAP.md` § Implementation checklist

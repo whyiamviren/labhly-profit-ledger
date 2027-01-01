@@ -6,6 +6,7 @@
  * ?do=tests                        – run Labhly integration + engine tests (JSON)
  * ?do=hpos                         – migrate orders to HPOS, switch storage, rebuild, compare totals
  * ?do=state                        – order storage + counts
+ * ?do=screens                      – render every Labhly screen as admin and report PHP errors and key markup
  */
 if ( ! in_array( $_SERVER['REMOTE_ADDR'] ?? '', array( '127.0.0.1', '::1' ), true ) ) {
 	http_response_code( 403 );
@@ -128,6 +129,76 @@ try {
 			update_option( 'woocommerce_custom_orders_table_enabled', $hpos ? 'yes' : 'no' );
 			wp_cache_flush();
 			echo wp_json_encode( array( 'ok' => true, 'hpos' => $hpos ) );
+			break;
+
+		case 'screens':
+			// Render each admin screen server-side as user 1 and collect PHP notices/warnings.
+			$errors = array();
+			set_error_handler(
+				static function ( $no, $str, $file, $line ) use ( &$errors ) {
+					if ( false !== strpos( $file, 'labhly' ) ) {
+						$errors[] = "$str @ " . basename( $file ) . ":$line";
+					}
+					return false;
+				}
+			);
+			$render = static function ( callable $fn, array $get ) {
+				$backup = $_GET;
+				$_GET   = $get;
+				ob_start();
+				try {
+					$fn();
+				} catch ( Throwable $e ) {
+					echo 'EXCEPTION: ' . $e->getMessage() . ' @ ' . basename( $e->getFile() ) . ':' . $e->getLine();
+				}
+				$_GET = $backup;
+				return (string) ob_get_clean();
+			};
+			$out = array();
+			$checks = array(
+				'dashboard'      => array( array( '\Labhly\Admin\Admin', 'dashboard' ), array( 'page' => 'labhly' ), array( 'labhly-d-kpis', 'labhly-d-note-loss' ) ),
+				'orders'         => array( array( '\Labhly\Admin\Admin', 'orders' ), array( 'page' => 'labhly-orders' ), array( 'name="profit"', 'labhly-row-loss' ) ),
+				'orders_loss'    => array( array( '\Labhly\Admin\Admin', 'orders' ), array( 'page' => 'labhly-orders', 'profit' => 'loss' ), array( 'labhly-row-loss' ) ),
+				'orders_low'     => array( array( '\Labhly\Admin\Admin', 'orders' ), array( 'page' => 'labhly-orders', 'profit' => 'low' ), array( 'labhly-row-' ) ),
+				'costs'          => array( array( '\Labhly\Admin\Admin', 'costs' ), array( 'page' => 'labhly-costs' ), array( 'Import and export', 'labhly-cost-input' ) ),
+				'costs_import'   => array( array( '\Labhly\Admin\Admin', 'costs' ), array( 'page' => 'labhly-costs', 'tab' => 'import' ), array( 'labhly_cost_export', 'name="labhly_csv"', 'labhly_cost_import_preview' ) ),
+				'settings'       => array( array( '\Labhly\Admin\Admin', 'settings' ), array( 'page' => 'labhly-settings' ), array( 'name="low_margin_pct"' ) ),
+				'products'       => array( array( '\Labhly\Admin\Admin', 'products' ), array( 'page' => 'labhly-products' ), array( 'labhly-table' ) ),
+				'expenses'       => array( array( '\Labhly\Admin\Admin', 'expenses' ), array( 'page' => 'labhly-expenses' ), array( 'labhly-table' ) ),
+				'status'         => array( array( '\Labhly\Admin\Admin', 'status' ), array( 'page' => 'labhly-status' ), array( 'labhly' ) ),
+			);
+			foreach ( $checks as $name => $c ) {
+				$html         = $render( $c[0], $c[1] );
+				$missing      = array_values( array_filter( $c[2], static fn( $n ) => false === strpos( $html, $n ) ) );
+				$out[ $name ] = array( 'bytes' => strlen( $html ), 'exception' => false !== strpos( $html, 'EXCEPTION:' ) ? substr( $html, strpos( $html, 'EXCEPTION:' ), 200 ) : '', 'fatal' => (bool) preg_match( '/Fatal error|Warning:|Notice:|Deprecated:/', $html ), 'missing' => $missing, 'em_dash' => substr_count( $html, "\u{2014}" ), 'loss_rows' => substr_count( $html, 'labhly-row-loss' ), 'low_rows' => substr_count( $html, 'labhly-row-low' ) );
+			}
+			// Products list column and Quick Edit field.
+			$pids = wc_get_products( array( 'limit' => 3, 'type' => array( 'simple', 'variable' ), 'return' => 'ids' ) );
+			$col  = '';
+			foreach ( $pids as $pid ) {
+				ob_start();
+				\Labhly\Costs\ProductList::column( 'labhly_cost', $pid );
+				$col .= ob_get_clean() . ' | ';
+			}
+			ob_start();
+			\Labhly\Costs\ProductList::quick_edit_field();
+			$qe  = ob_get_clean();
+			$cols = \Labhly\Costs\ProductList::columns( array( 'cb' => '', 'name' => 'Name', 'price' => 'Price', 'date' => 'Date' ) );
+			$out['products_list'] = array( 'columns' => array_keys( $cols ), 'cells' => wp_strip_all_tags( $col ), 'has_inline_data' => false !== strpos( $col, 'labhly_inline_' ), 'quick_edit_field' => false !== strpos( $qe, 'labhly_qe_cost' ) && false !== strpos( $qe, 'labhly_qe_loaded' ) );
+			// Quick Edit save: without the "loaded" flag nothing changes; with it the cost is saved and history written.
+			$p0   = wc_get_product( $pids[0] );
+			$was  = \Labhly\Costs\CostService::current( $p0 );
+			$_POST = array( 'woocommerce_quick_edit_nonce' => wp_create_nonce( 'woocommerce_quick_edit_nonce' ), 'labhly_qe_cost' => '' );
+			\Labhly\Costs\ProductList::quick_edit_save( $p0 );
+			$out['quick_edit_without_script_keeps_cost'] = \Labhly\Costs\CostService::current( wc_get_product( $pids[0] ) ) === $was;
+			$_POST = array( 'labhly_qe_loaded' => '1', 'labhly_qe_cost' => '1' );
+			\Labhly\Costs\ProductList::quick_edit_save( $p0 );
+			$out['quick_edit_without_nonce_ignored'] = \Labhly\Costs\CostService::current( wc_get_product( $pids[0] ) ) === $was;
+			$_POST = array();
+			restore_error_handler();
+			$out['php_errors'] = array_slice( array_unique( $errors ), 0, 20 );
+			$out['alerts_30d'] = \Labhly\Reports\ReportService::profit_alerts( \Labhly\Admin\View::filters() );
+			echo wp_json_encode( $out );
 			break;
 
 		case 'state':

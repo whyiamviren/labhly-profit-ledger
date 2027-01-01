@@ -409,6 +409,16 @@ function labhly_integration_tests(): array {
 		$eq( 'Dashboard low-margin count matches the low filter', $al['low'], $low['total'] );
 		$ok( 'Unknown profit filter value is ignored', ReportService::orders( $pf + array( 'profit' => "loss' OR 1=1" ) )['total'] === $all['total'] );
 
+		$get_backup = $_GET;
+		$_GET       = array( 'page' => 'labhly-orders', 'range' => 'custom', 'after' => '2025-03-01', 'before' => '2025-03-31', 'profit' => 'loss' );
+		ob_start();
+		\Labhly\Admin\Admin::orders();
+		$html = (string) ob_get_clean();
+		$_GET = $get_backup;
+		$ok( 'Orders screen highlights loss-making rows', false !== strpos( $html, 'class="labhly-row-loss"' ) );
+		$ok( 'Orders screen keeps the loss filter selected', false !== strpos( $html, 'value="loss" selected' ) );
+		$ok( 'Orders screen CSV link carries the loss filter', false !== strpos( $html, 'profit=loss' ) );
+
 		// ---------------------------------------------------------- 1.1.0: CSV cost import.
 		$eq( 'Import number: plain', CostImport::normalise_number( '12.5' ), '12.5' );
 		$eq( 'Import number: thousands comma', CostImport::normalise_number( '1,299.50' ), '1299.50' );
@@ -425,6 +435,7 @@ function labhly_integration_tests(): array {
 		$ok( 'Import: empty file is rejected', isset( CostImport::plan( array() )['error'] ) );
 
 		$F    = $mk( 'LABHLYT-F', '40', null );
+		$a_before = CostService::current( wc_get_product( $A->get_id() ) )['cost'];
 		$plan = CostImport::plan(
 			array(
 				array( "\xEF\xBB\xBFProduct ID", 'SKU', 'Name', 'Cost' ),
@@ -448,12 +459,26 @@ function labhly_integration_tests(): array {
 		$ok( 'Import plan: duplicate row does not override the first', '22.000000' === ( $plan['updates'][ $A->get_id() ]['cost'] ?? '' ) );
 		$ok( 'Import plan: blank cell never clears a cost', ! isset( $plan['updates'][ $C->get_id() ] ) );
 		$eq( 'Import plan: errors listed first in preview', $plan['rows'][0]['status'], 'error' );
-		$eq( 'Import plan: nothing written before confirming', CostService::current( wc_get_product( $A->get_id() ) )['cost'], '20.000000' );
+		$eq( 'Import plan: nothing written before confirming', CostService::current( wc_get_product( $A->get_id() ) )['cost'], $a_before );
 
 		// Formula-safety prefix from exported files is undone for SKUs.
 		$G    = $mk( '=LABHLYT-G', '10', null );
 		$gp   = CostImport::plan( array( array( 'sku', 'cost' ), array( "'=LABHLYT-G", '3' ) ) );
 		$ok( 'Import: escaped SKU from an exported file still matches', isset( $gp['updates'][ $G->get_id() ] ) );
+
+		// Quick Edit on the Products list.
+		$post_backup = $_POST;
+		$_POST       = array( 'woocommerce_quick_edit_nonce' => wp_create_nonce( 'woocommerce_quick_edit_nonce' ), 'labhly_qe_loaded' => '1', 'labhly_qe_cost' => '4.25' );
+		\Labhly\Costs\ProductList::quick_edit_save( wc_get_product( $G->get_id() ) );
+		$eq( 'Quick Edit saves the cost', CostService::current( wc_get_product( $G->get_id() ) )['cost'], '4.250000' );
+		$eq( 'Quick Edit records history with its source', CostService::history( $G->get_id() )[0]['source'] ?? 'none', 'quick_edit' );
+		$_POST = array( 'woocommerce_quick_edit_nonce' => wp_create_nonce( 'woocommerce_quick_edit_nonce' ), 'labhly_qe_cost' => '' );
+		\Labhly\Costs\ProductList::quick_edit_save( wc_get_product( $G->get_id() ) );
+		$eq( 'Quick Edit without the script flag never clears a cost', CostService::current( wc_get_product( $G->get_id() ) )['cost'], '4.250000' );
+		$_POST = array( 'woocommerce_quick_edit_nonce' => 'bad', 'labhly_qe_loaded' => '1', 'labhly_qe_cost' => '9' );
+		\Labhly\Costs\ProductList::quick_edit_save( wc_get_product( $G->get_id() ) );
+		$eq( 'Quick Edit with a bad nonce changes nothing', CostService::current( wc_get_product( $G->get_id() ) )['cost'], '4.250000' );
+		$_POST = $post_backup;
 
 		// Round trip through a real file, as uploaded.
 		$tmp = wp_tempnam( 'labhly-import.csv' );

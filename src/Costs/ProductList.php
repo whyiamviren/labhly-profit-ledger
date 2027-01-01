@@ -106,20 +106,22 @@ final class ProductList {
 	}
 
 	/**
-	 * WooCommerce checks its quick edit nonce before firing this hook.
-	 * Nothing is saved unless the script filled the field in, so a failed
+	 * Saves the Quick Edit cost. WooCommerce's own Quick Edit nonce is verified here
+	 * as well. Nothing is saved unless the script filled the field in, so a failed
 	 * script can never clear an existing cost.
 	 */
 	public static function quick_edit_save( $product ): void {
 		if ( ! $product instanceof \WC_Product || ! current_user_can( Caps::COSTS ) ) {
 			return;
 		}
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- verified by WooCommerce (woocommerce_quick_edit_nonce).
-		if ( empty( $_REQUEST['labhly_qe_loaded'] ) || ! isset( $_REQUEST['labhly_qe_cost'] ) ) {
+		$nonce = isset( $_POST['woocommerce_quick_edit_nonce'] ) ? sanitize_key( wp_unslash( $_POST['woocommerce_quick_edit_nonce'] ) ) : '';
+		if ( ! wp_verify_nonce( $nonce, 'woocommerce_quick_edit_nonce' ) ) {
 			return;
 		}
-		$parsed = CostService::parse_input( sanitize_text_field( wp_unslash( $_REQUEST['labhly_qe_cost'] ) ) );
-		// phpcs:enable
+		if ( empty( $_POST['labhly_qe_loaded'] ) || ! isset( $_POST['labhly_qe_cost'] ) ) {
+			return;
+		}
+		$parsed = CostService::parse_input( sanitize_text_field( wp_unslash( $_POST['labhly_qe_cost'] ) ) );
 		if ( ! is_wp_error( $parsed ) ) {
 			CostService::set( $product, $parsed, 'quick_edit', true );
 		}

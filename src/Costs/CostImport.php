@@ -464,10 +464,15 @@ final class CostImport {
 		/* translators: %s: file name */
 		echo '<section class="labhly-card"><h2>' . esc_html( sprintf( __( 'Review changes from %s', 'labhly-profit-ledger' ), $plan['file'] ) ) . '</h2>';
 		echo '<ul class="labhly-import-counts">';
-		echo '<li class="is-update"><strong>' . esc_html( number_format_i18n( $c['update'] ) ) . '</strong> ' . esc_html__( 'costs will change', 'labhly-profit-ledger' ) . '</li>';
-		echo '<li><strong>' . esc_html( number_format_i18n( $c['same'] ) ) . '</strong> ' . esc_html__( 'already up to date', 'labhly-profit-ledger' ) . '</li>';
-		echo '<li><strong>' . esc_html( number_format_i18n( $c['blank'] ) ) . '</strong> ' . esc_html__( 'empty, not changed', 'labhly-profit-ledger' ) . '</li>';
-		echo '<li class="' . ( $c['error'] ? 'is-error' : '' ) . '"><strong>' . esc_html( number_format_i18n( $c['error'] ) ) . '</strong> ' . esc_html__( 'rows skipped', 'labhly-profit-ledger' ) . '</li>';
+		$num = static fn( int $n ): string => '<strong>' . esc_html( number_format_i18n( $n ) ) . '</strong>';
+		/* translators: %s: number of products */
+		echo '<li class="is-update">' . wp_kses_post( sprintf( esc_html( _n( '%s cost will change', '%s costs will change', $c['update'], 'labhly-profit-ledger' ) ), $num( $c['update'] ) ) ) . '</li>';
+		/* translators: %s: number of products */
+		echo '<li>' . wp_kses_post( sprintf( esc_html( _n( '%s already up to date', '%s already up to date', $c['same'], 'labhly-profit-ledger' ) ), $num( $c['same'] ) ) ) . '</li>';
+		/* translators: %s: number of rows */
+		echo '<li>' . wp_kses_post( sprintf( esc_html( _n( '%s empty, not changed', '%s empty, not changed', $c['blank'], 'labhly-profit-ledger' ) ), $num( $c['blank'] ) ) ) . '</li>';
+		/* translators: %s: number of rows */
+		echo '<li class="' . ( $c['error'] ? 'is-error' : '' ) . '">' . wp_kses_post( sprintf( esc_html( _n( '%s row skipped', '%s rows skipped', $c['error'], 'labhly-profit-ledger' ) ), $num( $c['error'] ) ) ) . '</li>';
 		echo '</ul>';
 
 		$labels = array(

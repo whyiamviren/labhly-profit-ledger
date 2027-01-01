@@ -80,7 +80,7 @@ foreach ( $catalog as $i => $row ) {
 // 90 days of orders.
 $names = array( 'Ava', 'Liam', 'Maya', 'Noah', 'Zoe', 'Ethan', 'Isla', 'Leo', 'Aria', 'Kai' );
 $made  = array();
-for ( $n = 0; $n < 140; $n++ ) {
+for ( $n = 0; $n < 200; $n++ ) {
 	$created = time() - mt_rand( 0, 89 ) * DAY_IN_SECONDS - mt_rand( 0, 20 ) * HOUR_IN_SECONDS;
 	$order   = wc_create_order();
 	$first   = $names[ array_rand( $names ) ];
@@ -99,7 +99,7 @@ for ( $n = 0; $n < 140; $n++ ) {
 	}
 	$order->add_item( $ship );
 	// A few heavy-discount promotions that end up losing money.
-	if ( 0 === $n % 23 ) {
+	if ( 0 === $n % 31 ) {
 		$order->calculate_totals( false );
 		$fee = new WC_Order_Item_Fee();
 		$fee->set_props( array( 'name' => 'Launch promo', 'total' => (string) round( -0.6 * (float) $order->get_subtotal(), 2 ), 'tax_status' => 'none' ) );
@@ -121,7 +121,7 @@ for ( $n = 0; $n < 140; $n++ ) {
 }
 
 // Refunds on a handful of completed orders.
-foreach ( array_slice( $made, 5, 60, true ) as $i => $oid ) {
+foreach ( array_slice( $made, 5, 90, true ) as $i => $oid ) {
 	if ( 0 !== $i % 12 ) {
 		continue;
 	}
@@ -156,7 +156,7 @@ foreach ( \Labhly\Expenses\ExpenseRepository::categories() as $c ) {
 $tz = wp_timezone();
 for ( $m = 3; $m >= 0; $m-- ) {
 	$month = ( new DateTimeImmutable( 'first day of this month', $tz ) )->modify( "-{$m} months" );
-	foreach ( array( array( 'Social media ads', 'advertising', 420, 4 ), array( 'Studio rent', 'rent', 650, 1 ), array( 'Store software', 'software', 79, 2 ) ) as $e ) {
+	foreach ( array( array( 'Social media ads', 'advertising', 160, 4 ), array( 'Studio rent', 'rent', 220, 1 ), array( 'Store software', 'software', 29, 2 ) ) as $e ) {
 		$date = $month->modify( '+' . ( $e[3] - 1 ) . ' days' );
 		if ( $date > new DateTimeImmutable( 'now', $tz ) || ! isset( $cats[ $e[1] ] ) ) {
 			continue;

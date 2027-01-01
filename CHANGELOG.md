@@ -12,6 +12,13 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - Order profitability: "Loss-making orders" and "Margin below N%" filters, red and amber row highlighting, matching CSV export, and a dashboard note with the number of loss-making orders in the period.
 - Setting: low-margin level (default 10%).
 - WordPress.org Live Preview: `.wordpress-org/blueprints/blueprint.json`, built by `bin/build-blueprint.py` from `dev/playground/demo-data.php`.
+- Dev: `labhly-dev.php?do=screens` renders every Labhly screen as admin and reports PHP errors.
+
+### Verified
+- 41 engine tests (bcmath and integer backends) and 122 integration tests pass, on WooCommerce 11.3.2 and 11.4.2.
+- Quick Edit save checked end to end on the Products list; CSV upload, preview and cancel checked on the Costs screen.
+- Plugin Check: "No errors found".
+- Live Preview blueprint runs in WordPress Playground and opens on a filled dashboard.
 
 ## [1.0.0]: 2026-12-28 (first release on WordPress.org)
 
